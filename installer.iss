@@ -1,12 +1,13 @@
 [Setup]
 AppId=VoiceOffice
 AppName=VoiceOffice
-AppVersion=0.2
+AppVersion=0.3
 DefaultDirName={localappdata}\VoiceOffice
 PrivilegesRequired=lowest
-OutputBaseFilename=VoiceOfficeSetup-0.2
+OutputBaseFilename=VoiceOfficeSetup-0.3
 CloseApplications=yes
-Compression=lzma2
+Compression=lzma2/ultra64
+SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 
 [InstallDelete]

@@ -13,7 +13,13 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - run: python -c "from faster_whisper import download_model; download_model('small', output_dir='model')"
+      - name: Convert model to int8
+        run: |
+          python -m venv conv
+          conv\Scripts\python -m pip install ctranslate2 "transformers[torch]<5"
+          conv\Scripts\ct2-transformers-converter --model openai/whisper-small --output_dir model --quantization int8 --copy_files tokenizer.json preprocessor_config.json
+      - name: Check model loads
+        run: python -c "import numpy as np; from faster_whisper import WhisperModel; m=WhisperModel('model', device='cpu', compute_type='int8'); list(m.transcribe(np.zeros(16000, dtype='float32'), language='ar')[0])"
       - run: pyinstaller --noconfirm --windowed --name VoiceOffice --collect-all faster_whisper --collect-all ctranslate2 --collect-all _sounddevice_data app.py
       - run: Copy-Item -Recurse model dist\VoiceOffice\model
       - run: choco install innosetup -y --no-progress
