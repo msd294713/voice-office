@@ -349,9 +349,12 @@ class App:
 
     def transcribe(self, audio, english):
         try:
+            start = time.time()
             segments, _ = self.model.transcribe(audio, language="en" if english else "ar",
                                                 initial_prompt=None if english else HINT,
-                                                vad_filter=True, beam_size=5)
+                                                vad_filter=True, beam_size=1, temperature=0.0,
+                                                without_timestamps=True, condition_on_previous_text=False)
+            self.results.put(("time", f"زمن الفهم: {time.time() - start:.0f} ثانية"))
             self.results.put(("english" if english else "text", " ".join(s.text for s in segments).strip()))
         except Exception as e:
             self.results.put(("error", f"خطأ في فهم الصوت: {e}"))
@@ -361,6 +364,9 @@ class App:
             kind, value = self.results.get()
             if kind == "ready":
                 self.model = value
+            elif kind == "time":
+                self.say(value)
+                continue
             elif kind == "error":
                 self.say(value)
             elif kind == "english":
