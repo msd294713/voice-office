@@ -1,0 +1,26 @@
+name: build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -c "from faster_whisper import download_model; download_model('small', output_dir='model')"
+      - run: pyinstaller --noconfirm --windowed --name VoiceOffice --collect-all faster_whisper --collect-all ctranslate2 --collect-all _sounddevice_data app.py
+      - run: Copy-Item -Recurse model dist\VoiceOffice\model
+      - run: choco install innosetup -y --no-progress
+      - run: |
+          $iscc = Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" | Select-Object -First 1
+          & $iscc.FullName installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceOfficeSetup
+          path: Output/*.exe
