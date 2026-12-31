@@ -31,6 +31,13 @@ jobs:
       - name: Download speech model
         shell: bash
         run: curl -fL --retry 3 -o out/model.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL"
+      - name: Test speech engine
+        shell: bash
+        run: |
+          cp whisper.cpp/samples/jfk.wav seg.wav
+          ./out/whisper-cli.exe -m out/model.bin -l en -t 4 -nt -np -otxt -of seg -f seg.wav
+          cat seg.txt
+          grep -qi "country" seg.txt
       - name: Build installer
         shell: pwsh
         run: |
