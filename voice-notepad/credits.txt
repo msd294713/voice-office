@@ -1,0 +1,2 @@
+Speech model: NVIDIA stt_ar_fastconformer_hybrid_large_pcd_v1.0, license CC-BY-4.0.
+Int8 ONNX export: huggingface.co/mah92. Engine: sherpa-onnx (Apache-2.0), ONNX Runtime (MIT).

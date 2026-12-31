@@ -7,8 +7,8 @@ on:
 permissions:
   contents: write
 env:
-  WHISPER_TAG: v1.9.6
-  MODEL: ggml-small-q5_1.bin
+  SHERPA: v1.13.8
+  HF: https://huggingface.co/mah92/sherpa-onnx-nemo-ctc-ar-fastconformer-hybrid-large-pcd-v1.0-non-streaming-int8-2024-12-25/resolve/main
 jobs:
   build:
     runs-on: windows-2022
@@ -17,33 +17,54 @@ jobs:
         working-directory: voice-notepad
     steps:
       - uses: actions/checkout@v4
-      - name: Build speech engine
+      - name: Get speech library
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp
-          cmake -S whisper.cpp -B wbuild -A x64 -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          cmake --build wbuild --config Release --target whisper-cli --parallel
-          mkdir -p out
-          cp wbuild/bin/Release/whisper-cli.exe out/
+          name="sherpa-onnx-$SHERPA-win-x64-shared-MT-Release-lib"
+          gh release download "$SHERPA" -R k2-fsa/sherpa-onnx -p "$name.tar.bz2"
+          tar -xjf "$name.tar.bz2"
+          mv "$name" sherpa
+          gh api "repos/k2-fsa/sherpa-onnx/contents/sherpa-onnx/c-api/c-api.h?ref=$SHERPA" -H "Accept: application/vnd.github.raw" > c-api.h
+          mkdir -p sherpa/include/sherpa-onnx/c-api out
+          cp c-api.h sherpa/include/sherpa-onnx/c-api/c-api.h
+          find sherpa -name '*.dll' ! -name '*cxx*' -exec cp {} out/ \;
+          ls -R sherpa
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build engine
+        shell: cmd
+        run: cl /nologo /EHsc /O2 /MT /utf-8 /Isherpa\include engine.cpp sherpa\lib\sherpa-onnx-c-api.lib /Fe:out\engine.exe
       - name: Build notepad
         shell: cmd
         run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:out\VoiceNotepad.exe VoiceNotepad.cs
-      - name: Download speech model
-        shell: bash
-        run: curl -fL --retry 3 -o out/model.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL"
-      - name: Test speech engine
+      - name: Download Arabic model
         shell: bash
         run: |
-          cp whisper.cpp/samples/jfk.wav seg.wav
-          ./out/whisper-cli.exe -m out/model.bin -l en -t 4 -nt -np -otxt -of seg -f seg.wav
-          cat seg.txt
-          grep -qi "country" seg.txt
+          curl -fL --retry 3 -o out/model.int8.onnx "$HF/model.int8.onnx"
+          curl -fL --retry 3 -o out/tokens.txt "$HF/tokens.txt"
+          sha256sum out/model.int8.onnx out/tokens.txt
+          cp credits.txt out/
+      - name: Test Arabic recognition
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          python test_arabic.py
+          rm -f seg.wav seg.txt
       - name: Build installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" installer.iss
+          $dir = "${env:ProgramFiles(x86)}\Inno Setup 6"
+          if (-not (Test-Path "$dir\ISCC.exe")) { choco install innosetup -y --no-progress }
+          if (Test-Path "$dir\Languages\Arabic.isl") {
+            Copy-Item "$dir\Languages\Arabic.isl" Arabic.isl
+          } else {
+            gh api repos/jrsoftware/issrc/contents/Files/Languages/Arabic.isl -H "Accept: application/vnd.github.raw" | Out-File Arabic.isl -Encoding utf8BOM
+          }
+          & "$dir\ISCC.exe" "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" installer.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Publish release
         shell: bash

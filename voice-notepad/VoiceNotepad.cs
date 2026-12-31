@@ -129,6 +129,7 @@ sealed class MainForm : Form
     readonly List<byte[]> parts = new List<byte[]>();
     readonly string workDir = Path.Combine(Path.GetTempPath(), "VoiceNotepad-" + Process.GetCurrentProcess().Id);
     Mic mic;
+    Process engine;
     string path;
     bool dirty, working;
     int silent, voiced;
@@ -299,27 +300,55 @@ sealed class MainForm : Form
             w.Write((short)1); w.Write((short)1); w.Write(16000); w.Write(32000); w.Write((short)2); w.Write((short)16);
             w.Write(Encoding.ASCII.GetBytes("data")); w.Write(pcm.Length); w.Write(pcm);
         }
+        StartEngine();
+        engine.StandardInput.WriteLine("go");
+        engine.StandardInput.Flush();
+        if (ReadReply() != "ok" || !File.Exists(txt))
+        {
+            StopEngine();
+            throw new InvalidOperationException("تعذر تحويل الكلام، حاول مرة أخرى");
+        }
+        return File.ReadAllText(txt, Encoding.UTF8).Replace("\r", " ").Replace("\n", " ").Trim();
+    }
+
+    // The engine stays running so the model is loaded only once.
+    void StartEngine()
+    {
+        if (engine != null && !engine.HasExited) return;
         string app = Application.StartupPath;
-        int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
-        // Relative audio names keep Arabic user-folder names off the command line.
-        ProcessStartInfo info = new ProcessStartInfo(Path.Combine(app, "whisper-cli.exe"),
-            "-m \"" + Path.Combine(app, "model.bin") + "\" -l ar -t " + threads + " -nt -np -otxt -of seg -f seg.wav");
+        ProcessStartInfo info = new ProcessStartInfo(Path.Combine(app, "engine.exe"),
+            "\"" + Path.Combine(app, "model.int8.onnx") + "\" \"" + Path.Combine(app, "tokens.txt") + "\"");
         info.WorkingDirectory = workDir;
         info.UseShellExecute = false;
         info.CreateNoWindow = true;
+        info.RedirectStandardInput = true;
         info.RedirectStandardOutput = true;
         info.RedirectStandardError = true;
-        using (Process p = new Process())
+        engine = new Process();
+        engine.StartInfo = info;
+        engine.Start();
+        engine.BeginErrorReadLine();
+        if (ReadReply() != "ready")
         {
-            p.StartInfo = info;
-            p.Start();
-            p.BeginOutputReadLine();
-            p.BeginErrorReadLine();
-            p.WaitForExit();
-            if (p.ExitCode != 0 || !File.Exists(txt))
-                throw new InvalidOperationException("تعذر تحويل الكلام (رمز الخطأ " + p.ExitCode + ")");
+            StopEngine();
+            throw new InvalidOperationException("تعذر تشغيل محرك التعرف على الصوت. أعد تثبيت البرنامج.");
         }
-        return File.ReadAllText(txt, Encoding.UTF8).Replace("\r", " ").Replace("\n", " ").Trim();
+    }
+
+    string ReadReply()
+    {
+        string line;
+        while ((line = engine.StandardOutput.ReadLine()) != null)
+            if (line == "ready" || line == "ok" || line == "err") return line;
+        return null;
+    }
+
+    void StopEngine()
+    {
+        if (engine == null) return;
+        try { if (!engine.HasExited) { engine.Kill(); engine.WaitForExit(2000); } }
+        catch (InvalidOperationException) { }
+        engine = null;
     }
 
     void Insert(string text)
@@ -390,6 +419,7 @@ sealed class MainForm : Form
             return;
         }
         if (!ConfirmDiscard()) { e.Cancel = true; return; }
+        StopEngine();
         try { Directory.Delete(workDir, true); }
         catch (IOException) { }
     }
