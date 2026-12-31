@@ -262,9 +262,11 @@ class App:
         self.chunks, self.results = [], queue.Queue()
         self.speller = Speller()
         self.english = tk.BooleanVar()
+        self.accurate = tk.BooleanVar(value=True)
+        self.review = tk.BooleanVar(value=True)
         root.protocol("WM_DELETE_WINDOW", lambda: (self.speller.close(), root.destroy()))
         root.title("المحرر الصوتي")
-        root.geometry("420x440")
+        root.geometry("420x520")
         root.attributes("-topmost", True)
         tk.Button(root, text="📂 افتح ملف Word أو Excel", command=self.open).pack(fill="x", padx=10, pady=6)
         self.mic = tk.Button(root, text="⏳ جاري تحميل النموذج", state="disabled",
@@ -272,9 +274,11 @@ class App:
         self.mic.pack(fill="x", padx=10)
         tk.Checkbutton(root, text="إملاء إنجليزي (كل الكلام يُكتب نصاً)",
                        variable=self.english).pack(pady=2)
+        tk.Checkbutton(root, text="دقة أعلى (أبطأ شوية)", variable=self.accurate).pack()
+        tk.Checkbutton(root, text="راجع النص قبل تنفيذه (ثم اضغط Enter)", variable=self.review).pack()
         self.entry = tk.Entry(root, justify="right", font=("Segoe UI", 12))
         self.entry.pack(fill="x", padx=10, pady=6)
-        self.entry.bind("<Return>", lambda e: (self.execute(self.entry.get()), self.entry.delete(0, "end")))
+        self.entry.bind("<Return>", lambda e: self.submit())
         self.log = tk.Text(root, font=("Segoe UI", 11), wrap="word")
         self.log.tag_configure("r", justify="right")
         self.log.pack(fill="both", expand=True, padx=10, pady=6)
@@ -340,19 +344,19 @@ class App:
                 self.mic.config(text="⏳ جاري الفهم", state="disabled", bg="SystemButtonFace")
                 if self.chunks:
                     audio = np.concatenate(self.chunks)[:, 0]
-                    threading.Thread(target=self.transcribe, args=(audio, self.english.get()), daemon=True).start()
+                    threading.Thread(target=self.transcribe, args=(audio, self.english.get(), self.accurate.get()), daemon=True).start()
                 else:
                     self.results.put(("text", ""))
         except Exception as e:
             self.stream = None
             self.say(f"مشكلة في المايكروفون: {e}")
 
-    def transcribe(self, audio, english):
+    def transcribe(self, audio, english, accurate):
         try:
             start = time.time()
             segments, _ = self.model.transcribe(audio, language="en" if english else "ar",
                                                 initial_prompt=None if english else HINT,
-                                                vad_filter=True, beam_size=1, temperature=0.0,
+                                                vad_filter=True, beam_size=5 if accurate else 1, temperature=0.0,
                                                 without_timestamps=True, condition_on_previous_text=False)
             self.results.put(("time", f"زمن الفهم: {time.time() - start:.0f} ثانية"))
             self.results.put(("english" if english else "text", " ".join(s.text for s in segments).strip()))
@@ -369,6 +373,11 @@ class App:
                 continue
             elif kind == "error":
                 self.say(value)
+            elif kind in ("text", "english") and value and self.review.get():
+                self.entry.delete(0, "end")
+                self.entry.insert(0, value)
+                self.entry.focus_force()
+                self.say("راجع النص في الخانة وصححه، ثم اضغط Enter")
             elif kind == "english":
                 self.write_english(value)
             else:
@@ -376,6 +385,14 @@ class App:
             if self.model:
                 self.mic.config(text="🎤 اضغط وتكلم", state="normal")
         self.root.after(100, self.poll)
+
+    def submit(self):
+        text = self.entry.get()
+        self.entry.delete(0, "end")
+        if self.english.get():
+            self.write_english(text)
+        else:
+            self.execute(text)
 
     def write_english(self, text):
         if not text or not self.target:
