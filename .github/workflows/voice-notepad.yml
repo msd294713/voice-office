@@ -1,0 +1,45 @@
+name: voice-notepad
+on:
+  push:
+    branches: [main]
+    paths: ['voice-notepad/**', '.github/workflows/voice-notepad.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  WHISPER_TAG: v1.9.6
+  MODEL: ggml-small-q5_1.bin
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: voice-notepad
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build speech engine
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp
+          cmake -S whisper.cpp -B wbuild -A x64 -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build wbuild --config Release --target whisper-cli --parallel
+          mkdir -p out
+          cp wbuild/bin/Release/whisper-cli.exe out/
+      - name: Build notepad
+        shell: cmd
+        run: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:out\VoiceNotepad.exe VoiceNotepad.cs
+      - name: Download speech model
+        shell: bash
+        run: curl -fL --retry 3 -o out/model.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL"
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=1.0.$env:GITHUB_RUN_NUMBER" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "notepad-v1.0.$GITHUB_RUN_NUMBER" out/VoiceNotepad-Setup.exe --title "Voice Notepad 1.0.$GITHUB_RUN_NUMBER" --notes "Download VoiceNotepad-Setup.exe and run it."
