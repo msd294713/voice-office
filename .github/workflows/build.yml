@@ -26,7 +26,12 @@ jobs:
       - run: |
           $iscc = Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" | Select-Object -First 1
           & $iscc.FullName installer.iss
+          & $iscc.FullName /Oupdate update.iss
       - uses: actions/upload-artifact@v4
         with:
           name: VoiceOfficeSetup
           path: Output/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceOfficeUpdate
+          path: update/*.exe
