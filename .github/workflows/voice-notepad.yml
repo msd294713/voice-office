@@ -50,8 +50,9 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
+          pip install --quiet gtts miniaudio
           python test_arabic.py
-          rm -f seg.wav seg.txt
+          rm -f seg.wav seg.txt say.mp3
       - name: Build installer
         shell: pwsh
         env:
